@@ -7,18 +7,20 @@ resources:
 
       # Binding the Lakebase database gives the app's service principal a Postgres
       # role with CONNECT and CREATE, and injects PGHOST / PGPORT / PGDATABASE / PGUSER.
+      # var.lakebase_project: the project this bundle creates (demo / prod targets, which set it to a
+      # reference to that resource so it's created first) or an existing one (existing_lakebase target).
       resources:
         - name: postgres
           postgres:
-            branch: projects/${resources.postgres_projects.tracker_db.project_id}/branches/production
-            database: projects/${resources.postgres_projects.tracker_db.project_id}/branches/production/databases/databricks-postgres
+            branch: projects/${var.lakebase_project}/branches/production
+            database: projects/${var.lakebase_project}/branches/production/databases/databricks-postgres
             permission: CAN_CONNECT_AND_CREATE
 
       config:
         command: ["python", "app.py"]
         env:
           - name: LAKEBASE_ENDPOINT
-            value: projects/${resources.postgres_projects.tracker_db.project_id}/branches/production/endpoints/primary
+            value: projects/${var.lakebase_project}/branches/production/endpoints/primary
           - name: PG_SCHEMA
             value: ${var.pg_schema}
           - name: COE_GROUP_NAME

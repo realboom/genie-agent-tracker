@@ -112,19 +112,60 @@ logged in: `databricks auth login --profile <profile>`.
 
 The first start takes 30 to 60 seconds while the app creates its tables and loads any sample data.
 
+### Use an existing Lakebase project
+
+`demo` and `prod` create their own Lakebase project. If your Lakebase projects are created and governed
+somewhere else (for example a central Lakebase repo), use the `existing_lakebase` target: it creates only
+the app and binds it to the project you name.
+
+1. **Create the app first** if the Lakebase project's permissions need the app's service principal
+   (the SP exists as soon as the app does):
+
+   ```bash
+   databricks apps create <app_name> --no-compute --no-wait -p <profile>
+   databricks apps get <app_name> -p <profile>          # service_principal_client_id
+   ```
+
+   Give that service principal `CAN_MANAGE` on the project (and, if your process applies Postgres
+   grants, CONNECT + CREATE on `databricks_postgres`).
+2. **Bind the existing app** to the bundle, once, so the deploy updates it instead of failing with
+   "already exists" (the service principal stays the same):
+
+   ```bash
+   databricks bundle deployment bind tracker <app_name> -t existing_lakebase -p <profile> \
+     --var app_name=<app_name> --var lakebase_project_id=<project>
+   ```
+
+3. **Deploy and start** with the same variables every time:
+
+   ```bash
+   databricks bundle deploy -t existing_lakebase -p <profile> \
+     --var app_name=<app_name> --var lakebase_project_id=<project> --var coe_group=<group>
+   databricks bundle run tracker -t existing_lakebase -p <profile> \
+     --var app_name=<app_name> --var lakebase_project_id=<project> --var coe_group=<group>
+   ```
+
+   To avoid repeating them, put them in `.databricks/bundle/existing_lakebase/variable-overrides.json`
+   (not committed), for example
+   `{"app_name": "<app_name>", "lakebase_project_id": "<project>", "coe_group": "<group>"}`.
+
+The deployer needs `CAN_MANAGE` on the Lakebase project (binding the database to the app grants the app's
+service principal its Postgres role). `existing_lakebase` loads sample data by default; set
+`seed_sample_data` to `"false"` for real use.
+
 ### Targets and variables
 
-| Variable | demo | prod | What it does |
-|---|---|---|---|
-| `seed_sample_data` | `true` | `false` | Loads 9 synthetic sample agents, only when the tracker is empty |
-| `demo_mode` | `true` | `false` | "View as" persona switcher. **Never in a real rollout: any user could act as the COE.** |
-| `app_name` | `genie-agent-tracker` | same | App name |
-| `lakebase_project_id` | `genie-agent-tracker` | same | Lakebase project the bundle creates |
-| `lakebase_min_cu` / `lakebase_max_cu` | `0.5` / `2` | same | Lakebase autoscaling range |
-| `pg_schema` | `genie_tracker` | same | Postgres schema for the tables |
-| `coe_group` | `genie-coe-reviewers` | same | Workspace group whose members are the COE |
-| `app_users_group` | `users` | same | Group that can open the app |
-| `min_intake_questions` | `10` | same | Minimum example business questions on the intake form |
+| Variable | demo | prod | existing_lakebase | What it does |
+|---|---|---|---|---|
+| `seed_sample_data` | `true` | `false` | `true` | Loads 9 synthetic sample agents, only when the tracker is empty |
+| `demo_mode` | `true` | `false` | `false` | "View as" persona switcher. **Never in a real rollout: any user could act as the COE.** |
+| `app_name` | `genie-agent-tracker` | same | same | App name |
+| `lakebase_project_id` | `genie-agent-tracker` | same | **set it** | Lakebase project: created by demo/prod; must already exist for existing_lakebase |
+| `lakebase_min_cu` / `lakebase_max_cu` | `0.5` / `2` | same | not used | Autoscaling range of the project demo/prod create |
+| `pg_schema` | `genie_tracker` | same | same | Postgres schema for the tables |
+| `coe_group` | `genie-coe-reviewers` | same | same | Workspace group whose members are the COE |
+| `app_users_group` | `users` | same | same | Group that can open the app |
+| `min_intake_questions` | `10` | same | same | Minimum example business questions on the intake form |
 
 Override any of them with `--var name=value`, or in a new target in `databricks.yml`.
 
@@ -181,9 +222,8 @@ full lifecycle against real Postgres, and drops the schema.
 ## Project structure
 
 ```
-databricks.yml               bundle: variables and targets (demo, prod)
+databricks.yml               bundle: variables, targets (demo, prod, existing_lakebase), the Lakebase project
 resources/
-  lakebase.yml               Lakebase Autoscaling project
   app.yml                    the app: Lakebase binding, start command, environment, permissions
 app/
   app.py                     Flask app: API routes, identity and role, static frontend

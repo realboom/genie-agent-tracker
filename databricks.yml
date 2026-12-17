@@ -1,11 +1,14 @@
 # Genie Agent Tracker: one-command deploy.
 #
-#   databricks bundle deploy -t demo     # sample data + "View as" persona switcher
-#   databricks bundle deploy -t prod     # empty tracker for a real rollout
+#   databricks bundle deploy -t demo     # new Lakebase project + sample data + "View as" persona switcher
+#   databricks bundle deploy -t prod     # new Lakebase project, empty tracker for a real rollout
+#   databricks bundle deploy -t existing_lakebase --var lakebase_project_id=<project>   # use a Lakebase
+#                                        # project managed elsewhere (e.g. a central Lakebase repo)
 #
-# What this stands up (see resources/):
+# What this stands up:
 #   postgres_projects -> a Lakebase Autoscaling project (managed Postgres) that stores every request
-#   apps              -> the tracker (Flask + React), bound to that Lakebase database
+#                        (demo and prod targets only; see the x-lakebase-project block below)
+#   apps              -> the tracker (Flask + React), bound to that Lakebase database (resources/app.yml)
 #
 # The app creates its own schema, tables, keys, comments, and reference data on
 # first start, so there are no manual SQL steps.
@@ -16,10 +19,24 @@ bundle:
 include:
   - resources/*.yml
 
+# The Lakebase project this bundle creates for the demo and prod targets (reused below with *lakebase).
+x-lakebase-project: &lakebase
+  postgres_projects:
+    tracker_db:
+      project_id: ${var.lakebase_project_id}
+      display_name: Genie Agent Tracker
+      pg_version: 16
+      default_endpoint_settings:
+        autoscaling_limit_min_cu: ${var.lakebase_min_cu}
+        autoscaling_limit_max_cu: ${var.lakebase_max_cu}
+
 variables:
   app_name:
     description: "Name of the Databricks App (lowercase letters, numbers, and hyphens)."
     default: genie-agent-tracker
+  lakebase_project:
+    description: "Lakebase project the app uses. Leave as is: demo/prod point it at the project they create; existing_lakebase uses lakebase_project_id."
+    default: ${var.lakebase_project_id}
   lakebase_project_id:
     description: "ID of the Lakebase Autoscaling project created for the tracker."
     default: genie-agent-tracker
@@ -54,7 +71,23 @@ targets:
     variables:
       seed_sample_data: "true"
       demo_mode: "true"
+      lakebase_project: ${resources.postgres_projects.tracker_db.project_id}   # create the project before the app
+    resources: *lakebase
   prod:
     variables:
       seed_sample_data: "false"
+      demo_mode: "false"
+      lakebase_project: ${resources.postgres_projects.tracker_db.project_id}   # create the project before the app
+    resources: *lakebase
+
+  # Use a Lakebase project that already exists (created and governed elsewhere). The bundle creates
+  # only the app. The project's app service principal needs CONNECT + CREATE on databricks_postgres,
+  # which binding the database to the app grants when the deployer can manage the project.
+  #   databricks bundle deploy -t existing_lakebase --var lakebase_project_id=<project> \
+  #     [--var coe_group=<group>] [--var app_name=<name>]
+  # If the app was created beforehand (for example to get its service principal first), bind it once
+  # before the first deploy:  databricks bundle deployment bind tracker <app_name> -t existing_lakebase
+  existing_lakebase:
+    variables:
+      seed_sample_data: "true"      # set "false" (and demo_mode "false") for real use
       demo_mode: "false"
