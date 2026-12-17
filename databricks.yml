@@ -1,0 +1,60 @@
+# Genie Agent Tracker: one-command deploy.
+#
+#   databricks bundle deploy -t demo     # sample data + "View as" persona switcher
+#   databricks bundle deploy -t prod     # empty tracker for a real rollout
+#
+# What this stands up (see resources/):
+#   postgres_projects -> a Lakebase Autoscaling project (managed Postgres) that stores every request
+#   apps              -> the tracker (Flask + React), bound to that Lakebase database
+#
+# The app creates its own schema, tables, keys, comments, and reference data on
+# first start, so there are no manual SQL steps.
+
+bundle:
+  name: genie-agent-tracker
+
+include:
+  - resources/*.yml
+
+variables:
+  app_name:
+    description: "Name of the Databricks App (lowercase letters, numbers, and hyphens)."
+    default: genie-agent-tracker
+  lakebase_project_id:
+    description: "ID of the Lakebase Autoscaling project created for the tracker."
+    default: genie-agent-tracker
+  lakebase_min_cu:
+    description: "Minimum Lakebase compute units (0.5 is the smallest)."
+    default: 0.5
+  lakebase_max_cu:
+    description: "Maximum Lakebase compute units the endpoint can scale up to."
+    default: 2
+  pg_schema:
+    description: "Postgres schema the app creates for its tables."
+    default: genie_tracker
+  coe_group:
+    description: "Workspace group whose members are the Genie COE review team. Create it and add reviewers before deploying."
+    default: genie-coe-reviewers
+  app_users_group:
+    description: "Workspace group that can open the app (everyone who submits or tracks requests)."
+    default: users
+  min_intake_questions:
+    description: "Minimum number of example business questions on the intake form."
+    default: "10"
+  seed_sample_data:
+    description: "true loads a synthetic sample portfolio, only when the tracker is empty."
+    default: "false"
+  demo_mode:
+    description: "true adds the View as persona switcher for demos. Never use for a real rollout: any user could act as the COE."
+    default: "false"
+
+targets:
+  demo:
+    default: true
+    variables:
+      seed_sample_data: "true"
+      demo_mode: "true"
+  prod:
+    variables:
+      seed_sample_data: "false"
+      demo_mode: "false"
